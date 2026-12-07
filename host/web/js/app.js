@@ -99,6 +99,7 @@ async function start() {
     onState(st.camera); onStat(st.stat); onRec(st.rec);
     if (st.ai) aiOnState(st.ai);
     if (st.power) onPower(st.power);
+    if (st.solo) soloOnState(st.solo);
   } catch (_) { return; }
   connectEvents();
   setTab(location.hash.slice(1) || 'live');
@@ -115,6 +116,7 @@ function connectEvents() {
   es.addEventListener('ai_state', e => aiOnState(JSON.parse(e.data)));
   es.addEventListener('ai_event', e => aiOnEvent(JSON.parse(e.data)));
   es.addEventListener('power', e => onPower(JSON.parse(e.data)));
+  es.addEventListener('solo', e => soloOnState(JSON.parse(e.data)));
   es.addEventListener('media', e => { const m = JSON.parse(e.data); if (S.tab === 'gallery') loadGallery(); if (m.name && m.kind === 'photos') showLastShot(m.name); });
   es.onerror = async () => {
     // O EventSource volta a ligar sozinho; só confirma se a sessão ainda vale
@@ -135,6 +137,7 @@ function onState(cam) {
   updateControls();
   updateLiveEmpty();
   renderDevice();
+  if (SOLO.state) renderSolo();
   if (cam.ready && !prevStreaming) refreshStreams();
 }
 
@@ -189,6 +192,7 @@ function setTab(t) {
   if (t === 'gallery') loadGallery();
   if (t === 'device') { renderDevice(); renderPower(); }
   if (t === 'ai') aiTabOpened();
+  if (t === 'solo') soloTabOpened();
 }
 $$('.tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
 

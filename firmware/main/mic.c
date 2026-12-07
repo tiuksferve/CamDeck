@@ -10,6 +10,8 @@
 #include "driver/i2s_pdm.h"
 #include "esp_log.h"
 #include "link.h"
+#include "esp_timer.h"
+#include "solo.h"
 
 #define BLOCK_SAMPLES (MIC_RATE / 25)   /* 40 ms */
 
@@ -71,6 +73,8 @@ void mic_task(void *arg)
             if (a > peak) peak = a;
         }
         s_peak = peak;
+        if (solo_audio_wanted())    /* hora de captura: o bloco acabou agora e durou n amostras */
+            solo_audio(buf, got, (uint32_t)(esp_timer_get_time() / 1000) - n * 1000 / MIC_RATE);
         if (s_on && link_connected()) link_send(PKT_AUDIO, buf, got);
     }
 }

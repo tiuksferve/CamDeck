@@ -15,7 +15,7 @@ Cabeçalho fixo de 20 bytes, little endian (`firmware/main/link.h`, `host/camlin
 | offset | campo | tipo | notas |
 |---|---|---|---|
 | 0 | magic | 4 bytes | `C` `D` `K` `0xA5` |
-| 4 | type | u8 | 1 JPEG do vídeo, 2 foto, 3 áudio, 4 JSON, 5 log, 6 bench |
+| 4 | type | u8 | 1 JPEG do vídeo, 2 foto, 3 áudio, 4 JSON, 5 log, 6 bench, 7 pedaço de ficheiro do cartão |
 | 5 | flags | u8 | 0 |
 | 6 | seq | u16 | contador por pacote (o host conta as perdas) |
 | 8 | len | u32 | bytes do conteúdo |
@@ -40,9 +40,43 @@ JSON, um por linha. Todos aceitam `"id"`, devolvido na resposta.
 | `{"cmd":"mic","on":true,"gain":4}` | `{"ev":"mic","on":true,"gain":4}` |
 | `{"cmd":"bench","ms":3000}` | débito máximo da USB em KB/s |
 | `{"cmd":"reboot"}` | reinicia |
+| `{"cmd":"solo","on":true,"size":"HD","fps":8,"quality":12,"mic":true,"gain":4,"minutes":40}` | configuração do modo solo (todos opcionais, guardada na NVS); `"test":30` grava 30 s mesmo com o host. Resposta com `"solo":{...}` (também vem no `hello`/`info`) |
+| `{"cmd":"sd"}` | cartão: `mounted`, `total`, `free`, `files: [[nome, bytes], ...]` |
+| `{"cmd":"sd_get","name":"s00001_00000.cdk","off":0,"len":1048576}` | pacotes tipo 7 (u32 offset + até 16 KB) e depois `{"ev":"sd_get","r":0,"size":...,"sent":...}`; o vídeo pausa durante a transferência |
+| `{"cmd":"sd_rm","names":[...]}` / `{"cmd":"sd_rm","all":true}` | `{"ev":"sd_rm","r":0,"n":apagados}` |
+| `{"cmd":"sd_format"}` | formata o cartão em FAT |
+
+Códigos `r` do modo solo: `-5` câmara ocupada pelo modo solo, `-6` sem cartão, `-7` erro de leitura/escrita.
 
 Eventos espontâneos: `{"ev":"boot"}` no arranque e `{"ev":"stat",...}` a cada segundo (fps, KB/s,
 temperatura, memória, falhas de envio, pico do microfone).
+
+## Modo solo (firmware/main/solo.c, host/solo.py)
+
+- **Quando grava:** modo solo ligado, cartão montado e nenhum host USB há 2 s
+  (`usb_serial_jtag_is_connected()`, que segue os SOF de 1 ms do host). Qualquer comando do host pára a
+  gravação na hora (menos o teste pedido pelo próprio host). No arranque espera 1,5 s antes de decidir.
+- **Segmentos** `sSSSSS_NNNNN.cdk` (sessão, minuto) com os pacotes do protocolo USB: primeiro um JSON com
+  os metadados (`session`, `seg`, `size`, `w`, `h`, `fps`, `q`, `mic`, `rate`, `t0`), depois JPEG e PCM
+  com a hora da **captura** (o `ts` do JPEG é o início do quadro; o do som, o 1.º sample). Um segmento novo
+  começa num quadro, quando passou 1 minuto (comparação com sinal: um quadro pode ser uns ms anterior ao
+  1.º bloco de som).
+- **Loop:** antes de abrir um segmento, apaga os mais antigos até sobrarem N (= minutos) e haver espaço
+  livre para 3 segmentos (mínimo 64 MB).
+- **Escrita:** captura (core 1) e microfone (core 0) copiam para um buffer circular de 2 MB na PSRAM; o
+  escritor (core 0) junta em blocos de 32 KB na RAM interna com DMA (o controlador escreve vários setores de
+  uma vez; a partir da PSRAM seria setor a setor) e faz `fsync` a cada 2 s. Com o buffer quase cheio
+  perdem-se quadros, nunca som (reserva de 96 KB).
+- **Cartão:** modo SD nativo de 1 bit a 20 MHz (CLK 7, D0 8, CMD 9), FAT com nomes longos
+  (`CONFIG_FATFS_LFN_HEAP`). O GPIO21 (CS em SPI e também o LED amarelo, aceso em nível baixo) fica em
+  nível alto: o cartão não entra em SPI e o LED não pisca (uso em vigilância). O LED só acende ao começar
+  uma gravação sozinha (3 s fixo = a gravar; 3 piscas = sem cartão). Um cartão que já esteve em SPI só sai
+  desse modo sem alimentação: nesse caso o firmware usa SPI (`sd_spi` no `info`, o LED pisca ao escrever)
+  até ao próximo corte de energia.
+  HD a 8 q/s são ~480 KB/s, folgado.
+- **Conversão no host:** os quadros vão para o ffmpeg a ritmo constante pela hora de captura (repete o
+  último quadro nos buracos), por isso o som fica alinhado mesmo com perdas ou meio ritmo por calor. O
+  som é colado em sequência e só é realinhado pelo relógio quando se afasta mais de 250 ms.
 
 ## Decisões e cuidados
 

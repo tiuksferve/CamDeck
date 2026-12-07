@@ -43,6 +43,8 @@ _Static_assert(sizeof FS_NAMES / sizeof FS_NAMES[0] == FRAMESIZE_INVALID, "FS_NA
 
 static SemaphoreHandle_t s_lock;
 static volatile bool s_streaming;
+static volatile bool s_solo;          /* câmera ocupada pelo modo solo */
+static int s_solo_saved_q;
 static framesize_t s_max_fs = FRAMESIZE_UXGA;
 static framesize_t s_stream_fs = FRAMESIZE_VGA;
 static int s_fps_max;                 /* 0 = sem limite */
@@ -231,6 +233,7 @@ int camx_set(const char *key, const cJSON *val)
         framesize_t f = cJSON_IsString(val) ? fs_by_name(val->valuestring)
                                             : (cJSON_IsNumber(val) ? (framesize_t)val->valueint : FRAMESIZE_INVALID);
         if (f >= FRAMESIZE_INVALID || f > s_max_fs) return -3;
+        if (s_solo) return -5;
         xSemaphoreTake(s_lock, portMAX_DELAY);
         int r = s->set_framesize(s, f);
         if (r == 0) { s_stream_fs = f; settle(3, 250); }   /* o 1.º quadro no tamanho novo vem misturado */
@@ -264,6 +267,7 @@ int camx_snap(const char *size)
 {
     framesize_t f = size ? fs_by_name(size) : s_max_fs;
     if (f >= FRAMESIZE_INVALID || f > s_max_fs) return -3;
+    if (s_solo) return -5;
     sensor_t *s = esp_camera_sensor_get();
     xSemaphoreTake(s_lock, portMAX_DELAY);
     bool change = f != s_stream_fs;
@@ -289,7 +293,7 @@ void camx_task(void *arg)
 {
     int64_t last = 0;
     for (;;) {
-        if (!s_streaming || !link_connected()) {
+        if (!s_streaming || s_solo || !link_connected()) {
             vTaskDelay(pdMS_TO_TICKS(20));
             continue;
         }
@@ -313,6 +317,54 @@ void camx_task(void *arg)
         if (!fb) vTaskDelay(pdMS_TO_TICKS(5));
         else taskYIELD();
     }
+}
+
+/* ── modo solo ──────────────────────────────────────────────────────────── */
+bool camx_valid_size(const char *size)
+{
+    framesize_t f = fs_by_name(size);
+    return f < FRAMESIZE_INVALID && f <= s_max_fs && fs_useful(f);
+}
+
+int camx_solo_begin(const char *size, int quality, int *w, int *h)
+{
+    framesize_t f = fs_by_name(size);
+    if (f >= FRAMESIZE_INVALID || f > s_max_fs) return -3;
+    sensor_t *s = esp_camera_sensor_get();
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_solo = true;
+    s_solo_saved_q = s->status.quality;
+    s->set_framesize(s, f);
+    s->set_quality(s, quality);
+    settle(3, 500);         /* exposição e cor a acertar no tamanho novo */
+    xSemaphoreGive(s_lock);
+    *w = resolution[f].width;
+    *h = resolution[f].height;
+    return 0;
+}
+
+camera_fb_t *camx_solo_grab(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    camera_fb_t *fb = esp_camera_fb_get();
+    xSemaphoreGive(s_lock);
+    return fb;
+}
+
+void camx_solo_return(camera_fb_t *fb)
+{
+    esp_camera_fb_return(fb);
+}
+
+void camx_solo_end(void)
+{
+    sensor_t *s = esp_camera_sensor_get();
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s->set_framesize(s, s_stream_fs);
+    s->set_quality(s, s_solo_saved_q);
+    flush_frames(2);
+    s_solo = false;
+    xSemaphoreGive(s_lock);
 }
 
 void camx_info_json(cJSON *o)

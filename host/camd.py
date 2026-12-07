@@ -37,8 +37,9 @@ from faces import FaceDB                         # noqa: E402
 from media import Media                          # noqa: E402
 from power import PowerMonitor                   # noqa: E402
 from recorder import Recorder                    # noqa: E402
+from solo import SoloService                     # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 log = logging.getLogger("camdeck")
 
@@ -91,7 +92,7 @@ class LoginThrottle:
 
 
 def create_app(cfg: Config, cam: CameraService, rec: Recorder, media: Media, hub: EventHub,
-               ai: AnalyzerService, faces: FaceDB, power: PowerMonitor):
+               ai: AnalyzerService, faces: FaceDB, power: PowerMonitor, solo: SoloService):
     app = Flask(__name__, static_folder=None)
     app.secret_key = cfg.get("secret_key")
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
@@ -187,7 +188,8 @@ def create_app(cfg: Config, cam: CameraService, rec: Recorder, media: Media, hub
     @login_required
     def api_state():
         return jsonify(camera=cam.public_state(), stat=cam.public_stat(), rec=rec.state(),
-                       disk=media.disk(), ai=ai.public_state(), power=power.state, version=VERSION)
+                       disk=media.disk(), ai=ai.public_state(), power=power.state, solo=solo.public_state(),
+                       version=VERSION)
 
     @app.get("/api/events")
     @login_required
@@ -481,6 +483,52 @@ def create_app(cfg: Config, cam: CameraService, rec: Recorder, media: Media, hub
             abort(404)
         return jsonify(ok=True, people=faces.list())
 
+    # ── modo solo (cartão microSD da câmara) ─────────────────────────────────
+    def solo_call(fn, *a, **kw):
+        try:
+            return jsonify(ok=True, result=fn(*a, **kw), state=solo.public_state())
+        except (TypeError, ValueError) as e:
+            return jsonify(error=str(e)), 400
+        except CameraError as e:
+            return jsonify(error=str(e)), 409
+        except (TimeoutError, ConnectionError) as e:
+            return jsonify(error=f"câmera sem resposta ({e})"), 504
+
+    @app.get("/api/solo")
+    @login_required
+    def api_solo():
+        if request.args.get("refresh") and cam.ready:
+            return solo_call(solo.refresh)
+        return jsonify(ok=True, state=solo.public_state())
+
+    @app.post("/api/solo")
+    @login_required
+    def api_solo_set():
+        return solo_call(solo.configure, body())
+
+    @app.post("/api/solo/recover")
+    @login_required
+    def api_solo_recover():
+        b = body()
+        return solo_call(solo.recover, b.get("names"), bool(b.get("delete_after")))
+
+    @app.post("/api/solo/cancel")
+    @login_required
+    def api_solo_cancel():
+        solo.cancel()
+        return jsonify(ok=True)
+
+    @app.post("/api/solo/delete")
+    @login_required
+    def api_solo_delete():
+        b = body()
+        return solo_call(solo.delete, b.get("names"), bool(b.get("all")))
+
+    @app.post("/api/solo/format")
+    @login_required
+    def api_solo_format():
+        return solo_call(solo.format)
+
     @app.get("/ai/face/<name>")
     @login_required
     def ai_face(name):
@@ -531,6 +579,7 @@ def main():
     faces = FaceDB()
     power = PowerMonitor(hub.emit)
     ai = AnalyzerService(cfg, cam, faces, hub.emit, power)
+    solo = SoloService(cfg, cam, media, rec, hub.emit, power)
 
     def on_power(st, prev):
         # Bateria quase vazia: termina a gravação já, para o MP4 ficar completo antes de o uConsole se desligar
@@ -553,7 +602,7 @@ def main():
                 hub.emit("rec", rec.state())
     threading.Thread(target=rec_ticker, daemon=True).start()
 
-    app = create_app(cfg, cam, rec, media, hub, ai, faces, power)
+    app = create_app(cfg, cam, rec, media, hub, ai, faces, power, solo)
 
     def shutdown(*_):
         log.info("a terminar")

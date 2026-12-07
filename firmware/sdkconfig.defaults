@@ -23,3 +23,6 @@ CONFIG_BT_ENABLED=n
 
 # Tarefa do driver da câmera no core 1 (com o stream); comandos, estado e microfone no core 0
 CONFIG_CAMERA_CORE1=y
+
+# Modo solo (cartão microSD): nomes longos para os segmentos (s00001_00000.cdk)
+CONFIG_FATFS_LFN_HEAP=y

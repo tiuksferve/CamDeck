@@ -64,6 +64,7 @@
   <nav id="tabs">
     <button class="tab active" data-tab="live">Ao vivo</button>
     <button class="tab" data-tab="gallery">Galeria <span id="badge-proc" class="badge" hidden>…</span></button>
+    <button class="tab" data-tab="solo">Modo solo <span id="badge-solo" class="badge" hidden></span></button>
     <button class="tab" data-tab="ai">Análise <span id="badge-ai" class="badge ai" hidden></span></button>
     <button class="tab" data-tab="settings">Ajustes</button>
     <button class="tab" data-tab="device">Dispositivo</button>
@@ -146,6 +147,74 @@
       </div>
       <div id="gallery" class="gallery"></div>
       <p id="gal-empty" class="muted center gal-empty" hidden>Ainda não há fotos nem vídeos.</p>
+    </section>
+
+    <!-- ── Modo solo (cartão microSD) ──────────────────────────────────── -->
+    <section id="tab-solo" class="panel-tab">
+      <div id="solo-off" class="banner warn" hidden>A câmara não está ligada: liga-a ao uConsole para configurar o
+        modo solo e recuperar os vídeos do cartão.</div>
+      <div class="solo-grid">
+        <div class="panel solo-cfg-panel">
+          <h2>Modo solo <span id="solo-pill" class="pill off">—</span></h2>
+          <label class="switch-row solo-main"><span><b>Gravar sozinha</b><br>
+            <span class="muted">num carregador ou powerbank, sem o uConsole</span></span>
+            <input type="checkbox" id="solo-on" class="switch"></label>
+          <div class="ctl-list" id="solo-opts">
+            <label>Resolução <select id="solo-size"></select></label>
+            <label>Quadros por segundo <select id="solo-fps"></select></label>
+            <label>Qualidade <select id="solo-quality">
+              <option value="10">Alta (ficheiros maiores)</option>
+              <option value="12">Normal</option>
+              <option value="16">Poupada</option>
+              <option value="22">Baixa (ficheiros pequenos)</option>
+            </select></label>
+            <label>Guardar os últimos <select id="solo-minutes"></select></label>
+            <label class="switch-row"><span>Gravar som</span><input type="checkbox" id="solo-mic" class="switch"></label>
+            <div class="ctl"><div class="ctl-head"><span>Ganho do microfone</span><span class="v" id="solo-gain-v"></span></div>
+              <input type="range" id="solo-gain" min="1" max="16" step="1"></div>
+          </div>
+          <p id="solo-estimate" class="solo-note"></p>
+          <div class="row" style="margin-top:10px">
+            <button id="solo-test">Testar 30 s</button>
+            <span id="solo-test-state" class="muted"></span>
+          </div>
+          <p class="muted" style="margin-top:10px">Com o modo solo ligado, a câmara começa a gravar 2 s depois de ter
+            energia sem o uConsole, em blocos de 1 minuto, e apaga sozinha os mais antigos. Ligada ao uConsole, pára e
+            volta ao normal. O LED amarelo da placa pisca enquanto escreve no cartão. Ao desligar a energia
+            perdem-se no máximo os últimos 2 s.</p>
+        </div>
+        <div class="panel solo-card-panel">
+          <h2>Cartão microSD <button id="solo-refresh" class="ghost small">Atualizar</button></h2>
+          <dl id="solo-card" class="kv"></dl>
+          <div class="meter" style="margin-top:10px"><div id="solo-card-meter" class="meter-bar solo-meter"></div></div>
+          <div class="row" style="margin-top:12px">
+            <button id="solo-del-all" class="danger small">Apagar tudo</button>
+            <button id="solo-format" class="danger small">Formatar</button>
+          </div>
+          <p class="muted" style="margin-top:8px">Cartão em FAT32. Os de 64 GB ou mais vêm em exFAT: use "Formatar" (fica
+            FAT32). Ficheiros na pasta <span class="mono">camdeck/</span>.</p>
+        </div>
+        <div class="panel solo-files-panel">
+          <h2>Gravações no cartão <span id="solo-count" class="muted"></span></h2>
+          <div id="solo-job" class="solo-job" hidden>
+            <div class="solo-job-head"><span id="solo-job-text"></span>
+              <button id="solo-cancel" class="ghost small">Cancelar</button></div>
+            <div class="meter"><div id="solo-job-bar" class="meter-bar solo-meter"></div></div>
+          </div>
+          <div id="solo-sessions" class="solo-sessions"></div>
+          <p id="solo-empty" class="muted center" hidden>Sem gravações no cartão.</p>
+          <div class="row solo-actions">
+            <span id="solo-sel" class="muted"></span>
+            <span class="spacer"></span>
+            <label class="muted solo-delafter"><input type="checkbox" id="solo-delafter"> apagar do cartão depois</label>
+            <button id="solo-recover" type="submit">Recuperar para a galeria</button>
+            <button id="solo-del" class="danger">Apagar</button>
+          </div>
+          <p class="muted" style="margin-top:8px">A câmara não tem relógio: as sessões (uma por cada vez que ficou a
+            gravar) estão numeradas por ordem, e cada bloco é 1 minuto. A recuperação passa pela USB (~50 MB por
+            minuto de transferência) e converte cada sessão num vídeo MP4 na galeria.</p>
+        </div>
+      </div>
     </section>
 
     <!-- ── Análise (IA) ────────────────────────────────────────────────── -->
@@ -281,5 +350,6 @@
 
 <script src="/js/app.js"></script>
 <script src="/js/ai.js"></script>
+<script src="/js/solo.js"></script>
 </body>
 </html>

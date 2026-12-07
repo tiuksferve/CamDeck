@@ -3,6 +3,7 @@
 Câmara **Seeed XIAO ESP32-S3 Sense** ligada ao **ClockworkPi uConsole (CM5)** só por USB, usada
 a partir do browser: vídeo ao vivo, fotos na resolução máxima do sensor, gravação de vídeo com som e
 análise de imagem com IA (objetos, caras, humor, idade, reconhecimento de pessoas, pose, códigos QR).
+Também grava sozinha no cartão microSD, em loop, quando não está ligada ao uConsole (modo solo).
 Faz parte da família MeshDeckWeb / DashDeck e usa a mesma aparência.
 
 - **Sem rádio:** o firmware nunca liga o Wi-Fi nem o Bluetooth (dispensa a antena).
@@ -16,6 +17,7 @@ Faz parte da família MeshDeckWeb / DashDeck e usa a mesma aparência.
 |---|---|
 | **Ao vivo** | vídeo (MJPEG), Foto, Gravar/Parar, resolução do vídeo e das fotos, som, ecrã inteiro. Teclas: espaço (foto), R (gravar), F (ecrã inteiro). |
 | **Análise** | funções de IA (liga/desliga cada uma), vídeo com as deteções desenhadas, pessoas conhecidas (registar, juntar amostras, mudar o nome, esquecer), eventos com miniatura, opções e tempos de cada modelo. No Ao vivo há botões rápidos para cada função e um resumo do que se vê. |
+| **Modo solo** | liga/desliga a gravação sozinha no microSD, resolução, fps, qualidade, som, quantos minutos guardar, teste de 30 s; cartão (espaço, apagar, formatar); gravações por sessão e minuto, recuperar para a galeria. |
 | **Galeria** | fotos e vídeos com miniaturas; visor com anterior/seguinte, transferir e apagar. |
 | **Ajustes** | imagem, exposição, cor, resolução, limite de fps, compressão JPEG e correções do sensor, com pré-visualização. Os ajustes ficam guardados no uConsole e são repostos sempre que a câmara arranca. |
 | **Dispositivo** | firmware, sensor, temperatura, memória, débito da USB, perdas, nível do microfone, disco, palavra-passe, reiniciar a câmara. |
@@ -36,6 +38,28 @@ quadros por segundo nas resoluções altas.
 
 Uma foto QXGA demora ~0,8 s (o vídeo pausa durante esse tempo). Durante uma gravação, a foto é o
 quadro atual do vídeo, para não interromper a gravação.
+
+## Modo solo (microSD)
+
+Com o modo solo ligado, a câmara grava sozinha quando tem energia **sem o uConsole** (carregador ou
+powerbank): começa 2 s depois de não ver nenhum host USB e grava vídeo e som no cartão microSD da placa
+Sense, em blocos de 1 minuto. Antes de cada bloco novo apaga os mais antigos, para ficarem só os últimos
+N minutos (40 por omissão) e o cartão nunca encher. Ligada ao uConsole, pára logo e volta ao normal.
+
+- **Recuperar:** no separador Modo solo escolhem-se os minutos (por sessão; Shift escolhe um intervalo) e
+  "Recuperar para a galeria" transfere-os pela USB e converte cada sessão num MP4
+  (`SOLO_S<sessão>_<min>-<min>.mp4`). A câmara não tem relógio, por isso as sessões vão numeradas por ordem.
+- **Medido (HD, 8 q/s, qualidade normal, com som):** 28,7 MB por minuto, ou seja ~1,1 GB para 40 min.
+  A transferência anda a ~730 KB/s: 1 minuto gravado demora ~40 s a recuperar. A conversão de 75 s
+  demorou 15 s (nice, 2 threads; 1 na bateria).
+- **Cortes de energia:** o fim normal de uma gravação solo é desligar a energia. Os dados vão para o
+  cartão a cada 2 s, e um pacote cortado a meio é deitado fora na conversão (cada pacote tem CRC).
+- **Calor:** acima de 75 °C no ESP grava metade dos quadros; acima de 85 °C só o som, até arrefecer.
+- **Cartão:** FAT32 (os de 64 GB ou mais vêm em exFAT: use "Formatar" no separador). Ficheiros em
+  `camdeck/sSSSSS_NNNNN.cdk`. Sem luzes durante a gravação: ao começar uma gravação sozinha o LED amarelo acende 3 s
+  (ou pisca 3 vezes se não houver cartão) e depois fica sempre apagado. A luz vermelha de carga do XIAO
+  é do próprio circuito de carga e não se controla por software.
+- "Testar 30 s" grava no cartão mesmo com o uConsole ligado (o vídeo ao vivo fica parado).
 
 ## Análise de imagem (IA)
 
@@ -121,7 +145,8 @@ regra do DashDeck (`99-esp-dash.rules`) deve filtrar também pelo número de sé
 ## Estrutura
 
 ```
-firmware/        ESP-IDF 5.5 (ESP32-S3): main.c (comandos), cam.c (câmara), mic.c (microfone), link.c (protocolo)
+firmware/        ESP-IDF 5.5 (ESP32-S3): main.c (comandos), cam.c (câmara), mic.c (microfone), link.c (protocolo),
+                 solo.c (modo solo: gravação em loop no microSD)
 host/camd.py     servidor Flask: páginas, API, stream MJPEG, eventos (SSE)
 host/camlink.py  protocolo USB (também serve de teste: python3 camlink.py /dev/esp-cam)
 host/camera.py   liga/desliga o vídeo conforme a procura e repõe os ajustes
@@ -131,6 +156,7 @@ host/analyzer.py análise de imagem: gere o worker, manda-lhe quadros, eventos
 host/ai/worker.py  modelos de IA (corre no venv de IA; stdin/stdout)
 host/faces.py    pessoas conhecidas (reconhecimento facial)
 host/power.py    bateria, chip de energia, temperatura: avisos e travão da análise
+host/solo.py     modo solo: configuração, cartão, recuperação dos segmentos para MP4
 host/web/        interface (HTML, CSS, JS sem dependências)
 setup/           serviço systemd, regra udev, atalho, install.sh, install-ai.sh
 docs/            protocolo e notas técnicas

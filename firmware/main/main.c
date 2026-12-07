@@ -13,6 +13,15 @@
  *   {"cmd":"mic","on":true,"gain":4}     -> liga/desliga os blocos PKT_AUDIO
  *   {"cmd":"bench","ms":3000}            -> envia lixo o mais depressa possível (débito da USB)
  *   {"cmd":"reboot"}
+ * Modo solo (gravação em loop no microSD sem o uConsole, ver solo.c):
+ *   {"cmd":"solo","on":true,"size":"HD","fps":8,"quality":12,"mic":true,"gain":4,"minutes":40}
+ *                                        (todos opcionais; "test":30 grava 30 s mesmo com o host)
+ *   {"cmd":"sd"}                         -> cartão: montado, espaço, "files":[[nome, bytes], ...]
+ *   {"cmd":"sd_get","name":"s00001_00000.cdk","off":0,"len":1048576}
+ *                                        -> pacotes PKT_FILE (u32 offset + dados) e depois
+ *                                           {"ev":"sd_get","r":0,"size":...,"sent":...}
+ *   {"cmd":"sd_rm","names":[...]} ou {"cmd":"sd_rm","all":true}
+ *   {"cmd":"sd_format"}
  * Eventos: {"ev":"stat",...} a cada segundo.
  */
 #include <string.h>
@@ -25,16 +34,23 @@
 #include "esp_chip_info.h"
 #include "driver/temperature_sensor.h"
 #include "cJSON.h"
+#include "nvs_flash.h"
 #include "link.h"
 #include "cam.h"
 #include "mic.h"
+#include "solo.h"
 
-#define CAMDECK_FW_VERSION "0.1.0"
+#define CAMDECK_FW_VERSION "0.2.1"
 #define PKT_BENCH 6
 
 static const char *TAG = "camdeck";
 static temperature_sensor_handle_t s_tsens;
 static bool s_cam_ok, s_mic_ok;
+
+static bool read_temp(float *t)
+{
+    return s_tsens && temperature_sensor_get_celsius(s_tsens, t) == ESP_OK;
+}
 
 static void send_obj(cJSON *o)
 {
@@ -63,6 +79,16 @@ static void add_info(cJSON *o)
     cJSON_AddBoolToObject(o, "mic", mic_enabled());
     cJSON_AddNumberToObject(o, "mic_gain", mic_gain());
     if (s_cam_ok) camx_info_json(o);
+    solo_info_json(o);
+}
+
+/* Pára o stream (a USB fica toda para uma transferência); devolve se estava ligado. */
+static bool pause_stream(void)
+{
+    bool was = camx_streaming();
+    camx_stream(false);
+    if (was) vTaskDelay(pdMS_TO_TICKS(100));
+    return was;
 }
 
 static void bench(int ms)
@@ -81,6 +107,7 @@ static void handle(const char *line)
     }
     const cJSON *jc = cJSON_GetObjectItem(req, "cmd");
     const char *cmd = cJSON_IsString(jc) ? jc->valuestring : "";
+    solo_host_active();     /* o uConsole está aqui: a gravação solo pára (menos o teste) */
 
     if (!strcmp(cmd, "hello") || !strcmp(cmd, "info")) {
         cJSON *o = reply(cmd, req);
@@ -134,6 +161,43 @@ static void handle(const char *line)
         cJSON_AddNumberToObject(o, "kbps", (link_tx_bytes() - b0) / dt / 1024.0f);
         send_obj(o);
         camx_stream(was);
+    } else if (!strcmp(cmd, "solo")) {
+        int r = solo_set(req);
+        cJSON *o = reply("solo", req);
+        cJSON_AddNumberToObject(o, "r", r);
+        solo_info_json(o);
+        send_obj(o);
+    } else if (!strcmp(cmd, "sd")) {
+        cJSON *o = reply("sd", req);
+        cJSON_AddNumberToObject(o, "r", solo_sd_json(o));
+        solo_info_json(o);
+        send_obj(o);
+    } else if (!strcmp(cmd, "sd_get")) {
+        const cJSON *nm = cJSON_GetObjectItem(req, "name");
+        const cJSON *off = cJSON_GetObjectItem(req, "off");
+        const cJSON *len = cJSON_GetObjectItem(req, "len");
+        uint32_t size, sent;
+        bool was = pause_stream();
+        int r = solo_send_file(cJSON_IsString(nm) ? nm->valuestring : NULL,
+                               cJSON_IsNumber(off) ? (uint32_t)off->valuedouble : 0,
+                               cJSON_IsNumber(len) ? (uint32_t)len->valuedouble : 0, &size, &sent);
+        camx_stream(was);
+        cJSON *o = reply("sd_get", req);
+        cJSON_AddNumberToObject(o, "r", r);
+        cJSON_AddNumberToObject(o, "size", size);
+        cJSON_AddNumberToObject(o, "sent", sent);
+        send_obj(o);
+    } else if (!strcmp(cmd, "sd_rm")) {
+        int n;
+        int r = solo_remove(req, &n);
+        cJSON *o = reply("sd_rm", req);
+        cJSON_AddNumberToObject(o, "r", r);
+        cJSON_AddNumberToObject(o, "n", n);
+        send_obj(o);
+    } else if (!strcmp(cmd, "sd_format")) {
+        cJSON *o = reply("sd_format", req);
+        cJSON_AddNumberToObject(o, "r", solo_format());
+        send_obj(o);
     } else if (!strcmp(cmd, "reboot")) {
         send_obj(reply("reboot", req));
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -192,6 +256,7 @@ static void stat_task(void *arg)
         cJSON_AddBoolToObject(o, "streaming", camx_streaming());
         cJSON_AddBoolToObject(o, "mic", mic_enabled());
         cJSON_AddNumberToObject(o, "mic_peak", mic_peak());
+        if (solo_recording()) cJSON_AddBoolToObject(o, "solo_rec", true);
         send_obj(o);
     }
 }
@@ -200,19 +265,27 @@ void app_main(void)
 {
     link_init();
 
+    esp_err_t nerr = nvs_flash_init();      /* configuração do modo solo */
+    if (nerr == ESP_ERR_NVS_NO_FREE_PAGES || nerr == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        nvs_flash_init();
+    }
+
     temperature_sensor_config_t tc = TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 80);
     if (temperature_sensor_install(&tc, &s_tsens) == ESP_OK) temperature_sensor_enable(s_tsens);
     else s_tsens = NULL;
 
     s_cam_ok = camx_init() == ESP_OK;
     s_mic_ok = mic_init() == ESP_OK;
-    ESP_LOGI(TAG, "CamDeck %s: câmera %s, microfone %s", CAMDECK_FW_VERSION,
-             s_cam_ok ? "ok" : "FALHOU", s_mic_ok ? "ok" : "FALHOU");
+    bool solo_ok = s_cam_ok && solo_init(read_temp) == ESP_OK;
+    ESP_LOGI(TAG, "CamDeck %s: câmera %s, microfone %s, modo solo %s", CAMDECK_FW_VERSION,
+             s_cam_ok ? "ok" : "FALHOU", s_mic_ok ? "ok" : "FALHOU", solo_ok ? "ok" : "FALHOU");
 
     xTaskCreatePinnedToCore(cmd_task, "cmd", 6144, NULL, 6, NULL, 0);
     xTaskCreatePinnedToCore(stat_task, "stat", 4096, NULL, 3, NULL, 0);
     if (s_mic_ok) xTaskCreatePinnedToCore(mic_task, "mic", 4096, NULL, 7, NULL, 0);
     if (s_cam_ok) xTaskCreatePinnedToCore(camx_task, "cam", 6144, NULL, 5, NULL, 1);
+    if (solo_ok) xTaskCreatePinnedToCore(solo_task, "solo", 6144, NULL, 5, NULL, 1);
 
     /* Avisa o host de que o ESP (re)arrancou: ele volta a mandar a configuração. */
     cJSON *o = cJSON_CreateObject();

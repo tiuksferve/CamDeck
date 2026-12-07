@@ -41,6 +41,16 @@ Protocolo e decisões técnicas: `docs/arquitetura.md`.
   benchmarks longos em todos os núcleos nem instalações pesadas (PyTorch) sem avisar o utilizador.
 - Falta testar com uma pessoa à frente da câmara: registo de caras e reconhecimento ao vivo.
 
+## Modo solo (02/12/2026, firmware 0.2.0, camd 0.3.0)
+- Gravação em loop no microSD sem o uConsole (`firmware/main/solo.c`), recuperação em `host/solo.py`,
+  separador "Modo solo". Cartão de 32 GB na câmara. Testado com o uConsole ligado ("test"): segmentos,
+  loop, transferência (~730 KB/s) e MP4 com som alinhado.
+- Falta testar a sério: modo solo ligado + câmara num carregador sem o uConsole, depois recuperar.
+- Cartão em modo SD de 1 bit (firmware 0.2.1, testado: 75 s HD a 10 q/s sem perdas, transferência ~900 KB/s)
+  para o LED do GPIO21 não piscar; recurso em SPI se o cartão
+  ficou em SPI (reinício sem cortar a energia, p. ex. depois de gravar firmware antigo).
+- O `sdkconfig` está no .gitignore: as opções novas vão para `sdkconfig.defaults` **e** para o `sdkconfig`.
+
 ## Ideias seguintes
 Timelapse, deteção de movimento, gatilhos (foto/gravação automática por evento), escuta do som ao vivo no browser.
 - Box "Câmara" do DashDeck feita (21/11): usa o token local (`~/.config/camdeck/local-token`, só de 127.0.0.1)

@@ -11,13 +11,14 @@ import logging
 import threading
 import time
 
-from camlink import CamLink, PKT_AUDIO, PKT_JPEG, PKT_JSON, PKT_SNAP
+from camlink import CamLink, PKT_AUDIO, PKT_FILE, PKT_JPEG, PKT_JSON, PKT_SNAP
 
 log = logging.getLogger("camdeck.camera")
 
 # Códigos de resposta do firmware a "set" e "snap"
 ERRORS = {-1: "ajuste desconhecido", -2: "o sensor não suporta", -3: "valor inválido",
-          -4: "falha na USB"}
+          -4: "falha na USB", -5: "a câmara está a gravar no cartão (modo solo)",
+          -6: "sem cartão microSD", -7: "erro de leitura ou escrita no cartão"}
 
 
 class CameraError(Exception):
@@ -50,6 +51,8 @@ class CameraService:
 
         self._frame_listeners = []      # fn(jpeg, ts_ms)
         self._audio_listeners = []      # fn(pcm, ts_ms)
+        self._file_listener = None      # fn(payload): pedaços de ficheiros do cartão (modo solo)
+        self._ready_listeners = []      # fn(): câmara ligada e configurada (corre numa thread própria)
 
         self._cfg_started = 0.0         # hora do último _configure (evita repeti-lo no arranque)
         self._rx_frames = 0             # quadros recebidos no último segundo (medido no host)
@@ -120,6 +123,11 @@ class CameraService:
             self._streaming = False     # o ESP arranca parado; o supervisor volta a ligar
         self.ready = True
         self.emit("state", self.public_state())
+        for fn in list(self._ready_listeners):
+            threading.Thread(target=fn, name="cam-ready", daemon=True).start()
+
+    def add_ready_listener(self, fn):
+        self._ready_listeners.append(fn)
 
     def _on_packet(self, typ, payload, ts, seq):
         if typ == PKT_JPEG:
@@ -136,6 +144,9 @@ class CameraService:
                 fn(payload, ts)
         elif typ == PKT_SNAP:
             self._snap_data = payload
+        elif typ == PKT_FILE:
+            if self._file_listener:
+                self._file_listener(payload)
         elif typ == PKT_JSON:
             ev = payload.get("ev")
             if ev == "stat":
@@ -221,6 +232,9 @@ class CameraService:
             self._frame_listeners.append(frame_fn)
         if audio_fn:
             self._audio_listeners.append(audio_fn)
+
+    def add_file_listener(self, fn):
+        self._file_listener = fn
 
     def remove_listener(self, frame_fn=None, audio_fn=None):
         if frame_fn in self._frame_listeners:

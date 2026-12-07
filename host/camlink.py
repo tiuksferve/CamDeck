@@ -23,7 +23,7 @@ MAGIC = b"CDK\xa5"
 HDR = struct.Struct("<4sBBHIII")       # magic, type, flags, seq, len, ts, crc
 MAX_LEN = 4 * 1024 * 1024
 
-PKT_JPEG, PKT_SNAP, PKT_AUDIO, PKT_JSON, PKT_LOG, PKT_BENCH = 1, 2, 3, 4, 5, 6
+PKT_JPEG, PKT_SNAP, PKT_AUDIO, PKT_JSON, PKT_LOG, PKT_BENCH, PKT_FILE = 1, 2, 3, 4, 5, 6, 7
 
 
 class CamLink:
@@ -123,7 +123,7 @@ class CamLink:
                 if len(buf) < HDR.size:
                     break
                 _, typ, _, seq, length, ts, crc = HDR.unpack_from(buf)
-                if length > MAX_LEN or typ == 0 or typ > PKT_BENCH:
+                if length > MAX_LEN or typ == 0 or typ > PKT_FILE:
                     del buf[:1]
                     continue
                 end = HDR.size + length
