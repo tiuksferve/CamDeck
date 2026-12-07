@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#161b22">
 <title>CamDeck</title>
 <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -13,7 +14,7 @@
 <!-- Autenticação: nada da câmara é servido antes do login. -->
 <div id="login" class="overlay" hidden>
   <form id="login-form" class="card">
-    <h1 class="brand-title"><img src="/img/logo.svg" alt="" class="brand-logo"> CamDeck</h1>
+    <h1 class="brand-title"><img src="/img/logo-mark.svg" alt="" class="brand-logo"> CamDeck</h1>
     <p class="muted">Câmara USB do uConsole. Introduza a palavra-passe do servidor.</p>
     <input type="password" id="password" placeholder="Palavra-passe" autocomplete="current-password" required>
     <button type="submit">Entrar</button>
@@ -44,7 +45,7 @@
 
 <div id="app" hidden>
   <header>
-    <span class="brand"><img src="/img/logo.svg" alt="" class="brand-logo"> CamDeck</span>
+    <span class="brand"><img src="/img/logo-mark.svg" alt="" class="brand-logo"> CamDeck</span>
     <span id="pill-link" class="pill off">Câmara desligada</span>
     <span id="pill-rec" class="pill rec" hidden>● REC <span id="pill-rec-time">00:00</span></span>
     <span class="spacer"></span>
@@ -82,7 +83,7 @@
         <div id="live-wrap" class="live-wrap">
           <img id="live" alt="">
           <div id="live-empty" class="live-empty">
-            <img src="/img/logo.svg" alt="" class="live-empty-logo">
+            <img src="/img/logo-mark.svg" alt="" class="live-empty-logo">
             <span id="live-empty-text">A ligar à câmara…</span>
           </div>
           <div class="live-overlay tl">

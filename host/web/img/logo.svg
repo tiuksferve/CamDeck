@@ -1,6 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48" fill="none">
-  <rect x="3" y="11" width="58" height="34" rx="7" stroke="#58a6ff" stroke-width="5"/>
-  <path d="M20 11 L25 3 H39 L44 11" stroke="#58a6ff" stroke-width="5" stroke-linejoin="round"/>
-  <circle cx="32" cy="28" r="10" stroke="#58a6ff" stroke-width="5"/>
-  <circle cx="52" cy="19" r="2.5" fill="#f85149"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="CamDeck">
+  <rect width="64" height="64" rx="14" fill="#0d1117"/>
+  <g fill="none" stroke="#39d353" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="10" y="22" width="44" height="28" rx="6"/>
+    <path d="M23 22 L26.5 15.5 H37.5 L41 22"/>
+  </g>
+  <circle cx="32" cy="36" r="8.5" fill="none" stroke="#58a6ff" stroke-width="3.2"/>
+  <circle cx="32" cy="36" r="3.2" fill="#58a6ff"/>
+  <circle cx="47" cy="28.5" r="2.8" fill="#f85149"/>
 </svg>

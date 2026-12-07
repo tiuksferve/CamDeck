@@ -3,6 +3,6 @@ Type=Application
 Name=CamDeck
 Comment=Câmara USB (XIAO ESP32-S3 Sense): vídeo ao vivo, fotos e gravação
 Exec=xdg-open http://localhost:8090/
-Icon=camera-web
+Icon=camdeck
 Terminal=false
 Categories=AudioVideo;Video;

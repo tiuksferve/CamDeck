@@ -27,7 +27,8 @@ systemctl --user enable --now camd
 systemctl --user --no-pager status camd | head -5
 
 echo "== atalho no menu"
-mkdir -p ~/.local/share/applications
+mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
+cp "$ROOT/host/web/img/logo.svg" ~/.local/share/icons/hicolor/scalable/apps/camdeck.svg
 cp "$ROOT/setup/camdeck.desktop" ~/.local/share/applications/
 echo
 echo "Pronto: http://$(hostname -I | awk '{print $1}'):8090/"
